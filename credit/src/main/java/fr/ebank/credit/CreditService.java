@@ -26,12 +26,13 @@ class CreditService {
     @Transactional
     public CreditRequest submit(String clientId, Channel channel, Submission submission) {
         int inserted = requests.insert(UUID.randomUUID(), clientId, channel.name(), submission.submissionId(),
-                submission.amount(), submission.months());
+                submission.amount(), submission.months(), submission.creditType().name());
         CreditRequest saved = requests.findByClientIdAndChannelAndSubmissionId(clientId, channel, submission.submissionId())
                 .orElseThrow().request();
         if (inserted == 1) {
             outbox.add(CreditEvent.Kind.SUBMITTED, clientId, saved);
-        } else if (saved.amount().compareTo(submission.amount()) != 0 || saved.months() != submission.months()) {
+        } else if (saved.amount().compareTo(submission.amount()) != 0 || saved.months() != submission.months()
+                || saved.creditType() != submission.creditType()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cet identifiant désigne déjà un autre dépôt.");
         }
         return saved;

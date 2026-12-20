@@ -1,6 +1,7 @@
 package fr.ebank.credit;
 
 import fr.ebank.credit.CreditRequest.Channel;
+import fr.ebank.credit.CreditRequest.CreditType;
 import fr.ebank.credit.CreditRequest.Ruling;
 import fr.ebank.credit.CreditRequest.Status;
 import jakarta.persistence.Column;
@@ -26,6 +27,9 @@ class CreditEntity {
     private BigDecimal amount;
     private int months;
     @Enumerated(EnumType.STRING)
+    @Column(length = 16, nullable = false)
+    private CreditType creditType;
+    @Enumerated(EnumType.STRING)
     private Status status;
     private Instant submittedAt;
     private Instant decidedAt;
@@ -39,7 +43,7 @@ class CreditEntity {
     }
 
     CreditRequest request() {
-        return new CreditRequest(reference, channel, amount, months, status, submittedAt, decidedAt, reason);
+        return new CreditRequest(reference, channel, amount, months, creditType, status, submittedAt, decidedAt, reason);
     }
 
     void decide(String advisorId, Ruling ruling, Instant at) {

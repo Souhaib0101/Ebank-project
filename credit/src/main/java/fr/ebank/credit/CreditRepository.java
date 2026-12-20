@@ -16,11 +16,12 @@ interface CreditRepository extends JpaRepository<CreditEntity, UUID> {
     // PostgreSQL arbitrates concurrent retries without aborting the enclosing transaction.
     @Modifying
     @Query(value = """
-            INSERT INTO credit_request (reference, client_id, channel, submission_id, amount, months, status)
-            VALUES (:reference, :clientId, :channel, :submissionId, :amount, :months, 'PENDING')
+            INSERT INTO credit_request (reference, client_id, channel, submission_id, amount, months, credit_type, status)
+            VALUES (:reference, :clientId, :channel, :submissionId, :amount, :months, :creditType, 'PENDING')
             ON CONFLICT (client_id, channel, submission_id) DO NOTHING
             """, nativeQuery = true)
-    int insert(UUID reference, String clientId, String channel, UUID submissionId, BigDecimal amount, int months);
+    int insert(UUID reference, String clientId, String channel, UUID submissionId, BigDecimal amount, int months,
+               String creditType);
 
     Optional<CreditEntity> findByClientIdAndChannelAndSubmissionId(String clientId, Channel channel, UUID submissionId);
 

@@ -13,10 +13,11 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record CreditRequest(
-        UUID reference, Channel channel, BigDecimal amount, int months, Status status,
+        UUID reference, Channel channel, BigDecimal amount, int months, CreditType creditType, Status status,
         Instant submittedAt, Instant decidedAt, String reason
 ) {
     public enum Channel { ANGULAR, TELEGRAM }
+    public enum CreditType { PERSONAL, AUTO, MORTGAGE, BUSINESS }
     public enum Status { PENDING, ACCEPTED, REJECTED }
     public enum Decision { ACCEPTED, REJECTED }
 
@@ -24,8 +25,13 @@ public record CreditRequest(
             @NotNull UUID submissionId,
             @NotNull @DecimalMin("1") @DecimalMax("10000000") @Digits(integer = 8, fraction = 2)
             BigDecimal amount,
-            @NotNull @Min(1) @Max(360) Integer months
-    ) {}
+            @NotNull @Min(1) @Max(360) Integer months,
+            CreditType creditType
+    ) {
+        public Submission {
+            if (creditType == null) creditType = CreditType.PERSONAL;
+        }
+    }
 
     public record Ruling(@NotNull Decision decision, @NotBlank @Size(max = 1000) String reason) {}
 
