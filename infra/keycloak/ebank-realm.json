@@ -1,0 +1,126 @@
+{
+  "realm": "ebank",
+  "enabled": true,
+  "registrationAllowed": false,
+  "sslRequired": "external",
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      { "name": "client" },
+      { "name": "advisor" },
+      { "name": "telegram-service" }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "ebank-token",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": { "access.token.claim": "true" }
+        },
+        {
+          "name": "ebank-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ebank-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "preferred username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "ebank-ui",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["${EBANK_PUBLIC_URL}/"],
+      "webOrigins": ["${EBANK_PUBLIC_URL}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${EBANK_PUBLIC_URL}/"
+      },
+      "defaultClientScopes": ["ebank-token"]
+    },
+    {
+      "clientId": "ebank-telegram",
+      "enabled": true,
+      "secret": "${TELEGRAM_CLIENT_SECRET}",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["ebank-token"]
+    }
+  ],
+  "users": [
+    {
+      "username": "client.demo",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Nora",
+      "lastName": "Demo",
+      "email": "client@example.test",
+      "credentials": [{ "type": "password", "value": "Client-demo-2026!", "temporary": false }],
+      "realmRoles": ["client"]
+    },
+    {
+      "username": "client.autre",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Yassine",
+      "lastName": "Demo",
+      "email": "autre@example.test",
+      "credentials": [{ "type": "password", "value": "Autre-demo-2026!", "temporary": false }],
+      "realmRoles": ["client"]
+    },
+    {
+      "username": "conseiller.demo",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Lina",
+      "lastName": "Demo",
+      "email": "conseiller@example.test",
+      "credentials": [{ "type": "password", "value": "Conseiller-demo-2026!", "temporary": false }],
+      "realmRoles": ["advisor"]
+    },
+    {
+      "username": "service-account-ebank-telegram",
+      "enabled": true,
+      "serviceAccountClientId": "ebank-telegram",
+      "realmRoles": ["telegram-service"]
+    }
+  ]
+}
