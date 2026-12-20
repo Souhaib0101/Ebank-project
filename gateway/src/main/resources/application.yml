@@ -1,31 +1,14 @@
-#spring:
-#  cloud:
-#    gateway:
-#      server:
-#        webflux:
-#          routes:
-#            - id: r1
-#              uri: http://localhost:8056
-#              predicates:
-#                Path= /customers/**
-#            - id: r2
-#              uri: http://localhost:8057
-#              predicates:
-#                Path= /accounts/**
-
 spring:
-  cloud:
-    gateway:
-      server:
-        webflux:
-          globalcors:
-            add-to-simple-url-handler-mapping: true
-            cors-configurations:
-              '[/**]':
-                allowedOrigins:
-                  - "http://localhost:4200"
-                allowedMethods:
-                  - GET
-                  - POST
-                  - OPTIONS
-                allowedHeaders: "*"
+  web.resources.static-locations: ${WEB_ASSETS:file:/app/web/}
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${OIDC_ISSUER:http://localhost:4200/auth/realms/ebank}
+    jwk-set-uri: ${OIDC_JWKS:http://localhost:8080/auth/realms/ebank/protocol/openid-connect/certs}
+    audiences: ebank-api
+  cloud.gateway.server.webflux:
+    forwarded.enabled: false
+    x-forwarded.enabled: false
+eureka:
+  client:
+    register-with-eureka: false
+    registry-fetch-interval-seconds: 5
+    service-url.defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
