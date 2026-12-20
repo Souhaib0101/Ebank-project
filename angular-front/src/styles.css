@@ -86,3 +86,28 @@ main {
 .markdown-body > :last-child {
   margin-bottom: 0;
 }
+.panel { padding: 1.4rem; margin-bottom: 1rem; background: #fff; border: 1px solid #d3dfdd; border-radius: 1rem; }
+.panel .eyebrow { margin-bottom: .3rem; color: #186454; font-size: .78rem; font-weight: 700; text-transform: uppercase; }
+.panel .actions, .panel form, .section-heading { display: flex; align-items: end; gap: .75rem; flex-wrap: wrap; }
+.section-heading { justify-content: space-between; margin-bottom: .65rem; }
+.panel .actions, .panel .metrics { margin-top: 1rem; }
+.panel label { display: grid; gap: .3rem; font-weight: 600; }
+.panel :is(input,select,textarea,button:not(.btn)) { border: 1px solid #8caeaa; padding: .45rem .7rem; border-radius: .45rem; }
+.panel button:not(.btn) { background: #115d51; color: white; }
+.panel button.secondary { background: white; color: #115d51; }
+.panel button:disabled { opacity: .5; cursor: default; }
+.panel .decision-form { display: grid; max-width: 35rem; }
+.panel .table-scroll { overflow: auto; }
+.panel table { width: 100%; }
+.panel th, .panel td { padding: .55rem; border-bottom: 1px solid #dce6e4; }
+.panel .badge.PENDING { background: #fff0c8; color: #664400; }
+.panel .badge.ACCEPTED, .panel .success { background: #d9f6ec; color: #095242; }
+.panel .badge.REJECTED, .panel .error { background: #ffe5e5; color: #8a2525; }
+.panel .success, .panel .error, .panel .command { padding: .6rem; margin-top: 1rem; border-radius: .45rem; }
+.panel .command, .panel .metrics article { background: #edf6f4; }
+.panel .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .7rem; }
+.panel .metrics article { display: grid; padding: .7rem; border-radius: .5rem; }
+.panel .metrics strong { font-size: 1.5rem; }
+.panel .notices { padding: 0; list-style: none; }
+.panel .notices li { border-bottom: 1px solid #dce6e4; padding: .7rem 0; overflow-wrap: anywhere; }
+.panel .notices time { margin-left: .7rem; }
