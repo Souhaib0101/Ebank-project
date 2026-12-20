@@ -1,0 +1,42 @@
+spring:
+  application.name: credit
+  jackson.deserialization.accept-float-as-int: false
+  ai.mcp.server:
+    name: ebank-credit
+    protocol: STATELESS
+    type: SYNC
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${OIDC_ISSUER}
+    jwk-set-uri: ${OIDC_JWKS}
+    audiences: ebank-api
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+  mvc.problemdetails.enabled: true
+
+springdoc.paths-to-match: /api/**
+
+eureka:
+  client:
+    enabled: ${DISCOVERY_ENABLED:false}
+    fetch-registry: false
+    service-url.defaultZone: ${EUREKA_URL:http://discovery:8761/eureka/}
+  instance:
+    hostname: ${SERVICE_HOST:credit}
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 20
