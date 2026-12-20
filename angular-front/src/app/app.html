@@ -1,6 +1,6 @@
 <nav class="navbar navbar-expand-md navbar-dark bg-dark" aria-label="Navigation principale">
   <div class="container">
-    <a class="navbar-brand fw-bold" routerLink="/accounts">
+    <a class="navbar-brand fw-bold" routerLink="/">
       <i class="bi bi-bank me-2" aria-hidden="true"></i>eBank
     </a>
     <button
@@ -16,6 +16,13 @@
     </button>
     <div class="collapse navbar-collapse" id="mainNavigation">
       <div class="navbar-nav ms-auto gap-md-3">
+        @if (auth.has('client')) {
+          <a class="nav-link" routerLink="/credits" routerLinkActive="active">Mes crédits</a>
+          <a class="nav-link" routerLink="/telegram" routerLinkActive="active">Telegram</a>
+          <a class="nav-link" routerLink="/notifications" routerLinkActive="active">Notifications</a>
+        }
+        @if (auth.has('advisor')) {
+        <a class="nav-link" routerLink="/advisor" routerLinkActive="active">Conseiller</a>
         <a
           class="nav-link"
           routerLink="/accounts"
@@ -38,6 +45,10 @@
         >
           <i class="bi bi-chat-dots me-1" aria-hidden="true"></i>Assistant
         </a>
+        }
+        @if (auth.signedIn()) {
+          <button class="btn btn-outline-light" (click)="auth.logout()">Se déconnecter</button>
+        }
       </div>
     </div>
   </div>
