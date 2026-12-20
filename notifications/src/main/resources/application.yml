@@ -1,0 +1,31 @@
+spring:
+  application.name: notifications
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${OIDC_ISSUER}
+    jwk-set-uri: ${OIDC_JWKS}
+    audiences: ebank-api
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    consumer:
+      group-id: ebank-notifications-v1
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
+eureka:
+  client:
+    enabled: ${DISCOVERY_ENABLED:false}
+    fetch-registry: false
+    service-url.defaultZone: ${EUREKA_URL:http://discovery:8761/eureka/}
+  instance:
+    hostname: ${SERVICE_HOST:notifications}
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 20
