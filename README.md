@@ -1,315 +1,79 @@
-# eBank — Microservices bancaires et assistant IA
+# E‑Bank — Clients, comptes et demandes de crédit
 
-Application pédagogique de gestion bancaire construite avec **Spring Boot**, **Spring Cloud** et **Angular 21**. Elle associe la gestion des clients et des comptes à un assistant conversationnel **Spring AI**, connecté aux services métier par **MCP — Model Context Protocol**.
+Cette branche prolonge [ebank-ms-app](https://github.com/Souhaib0101/ebank-ms-app) : elle réutilise l’interface Angular/Bootstrap, les services clients et comptes, la Gateway, Eureka et le bot **Java/Spring Boot**. Elle ajoute le parcours de crédit sécurisé du sujet, de la confirmation du client à la notification de la décision.
 
-Le client web permet de consulter et de créer des clients et des comptes, puis d'interroger l'assistant en mode classique ou en streaming. Le backend comprend également des connecteurs Telegram et Discord.
+[Schéma d’architecture](docs/architecture.md) · [Contrat crédit — Swagger UI](http://localhost:4200/swagger-ui.html)
 
-## Sommaire
+## Démarrage
 
-- [Fonctionnalités](#fonctionnalités)
-- [Architecture](#architecture)
-- [Technologies](#technologies)
-- [Structure du dépôt](#structure-du-dépôt)
-- [Prérequis](#prérequis)
-- [Installation et démarrage](#installation-et-démarrage)
-- [Utilisation de l'application](#utilisation-de-lapplication)
-- [API REST](#api-rest)
-- [Vérifications](#vérifications)
-- [Dépannage](#dépannage)
-- [Documentation complémentaire](#documentation-complémentaire)
+Prérequis : Docker et Docker Compose v2 ; port local `4200` disponible.
 
-## Fonctionnalités
+1. Copiez `.env.example` dans `.env` (`cp .env.example .env`, ou `Copy-Item .env.example .env` sous PowerShell).
+2. Démarrez la pile :
 
-### Clients et comptes
+   ```sh
+   docker compose up -d --build
+   docker compose ps
+   ```
 
-- Consultation des clients : identifiant, nom et adresse e-mail.
-- Création d'un client avec validation du nom et de l'adresse e-mail.
-- Consultation des comptes : identifiant, solde, date de création, type et client titulaire.
-- Création d'un compte courant ou d'un compte épargne à partir d'un client existant.
-- Formulaires Angular **Signal Forms**, messages de validation et reprise après un échec d'enregistrement.
-- Gestion des listes vides, des erreurs HTTP et de l'actualisation des données.
+3. Ouvrez <http://localhost:4200>. Au premier lancement, attendez l’import du realm Keycloak et l’enregistrement dans Eureka. Au besoin : `docker compose logs -f gateway discovery keycloak credit notifications ebank-bot`.
 
-### Assistant bancaire
+| Compte fictif | Mot de passe | Accès |
+| --- | --- | --- |
+| `client.demo` | `Client-demo-2026!` | Dépôt, association Telegram, demandes et notifications personnelles |
+| `client.autre` | `Autre-demo-2026!` | Vérification de l’isolation entre clients |
+| `conseiller.demo` | `Conseiller-demo-2026!` | Traitement, tableau de bord et écrans historiques clients/comptes |
 
-- Questions en langage naturel sur les clients et leurs comptes.
-- Accès aux outils de consultation et de création des comptes via MCP.
-- Réponse complète ou affichage progressif pendant la génération.
-- Rendu **Markdown** : titres, tableaux, listes et blocs de code.
-- Annulation d'une requête en cours et fermeture du flux lorsqu'on quitte la page.
-- Réponses UTF-8 préservant les accents, les caractères arabes et les emoji.
-- Connecteurs Telegram et Discord réutilisant le même agent IA.
+Les services clients et comptes conservent les bases H2 de l’ancien projet. Le crédit, les notifications et Keycloak utilisent chacun leur propre PostgreSQL. `docker compose down` conserve les volumes.
 
-### Infrastructure
+### Telegram réel
 
-- Découverte des services avec **Eureka**.
-- Point d'entrée HTTP unique avec **Spring Cloud Gateway**.
-- Communication entre les comptes et les clients avec **OpenFeign** et repli **Resilience4j**.
-- Stockage local avec **Spring Data JPA** et **H2 en mémoire**.
-- Chargement global côté Angular, basé sur les signaux et un intercepteur HTTP qui suit les requêtes simultanées.
+Créez un bot avec [BotFather](https://t.me/BotFather), renseignez `TELEGRAM_BOT_TOKEN` et `TELEGRAM_BOT_USERNAME` dans `.env`, puis passez `EBANK_TELEGRAM_ENABLED` à `true`. Relancez avec `docker compose up -d ebank-bot`. Ouvrez une conversation privée et envoyez `/start` pour afficher le menu. Les commandes sont `/lier CODE`, `/credit`, `/annuler`, `/statut [RÉFÉRENCE]` et `/delier` (`/unlink`).
 
-## Architecture
+Le dépôt Telegram fonctionne sans clé de modèle IA. L’assistant web historique reste facultatif : `EBANK_ASSISTANT_ENABLED=true`, `EBANK_CHAT_PROVIDER=openai` et une clé dans `OPENAI_API_KEY`. La configuration par défaut de cet assistant utilise Groq ; `.env.example` indique comment choisir l’API Gemini compatible OpenAI. Discord reste facultatif et limité à l’identifiant configuré dans `DISCORD_ALLOWED_USER_ID`.
 
-```mermaid
-flowchart TB
-    Web["Client Angular · 4200"] --> Gateway["Gateway · 9999"]
-    Gateway --> Customers["Customer Service · 8056"]
-    Gateway --> Accounts["eBank Service · 8057"]
-    Gateway --> Bot["eBank Bot · 8058"]
+## Kafka
 
-    Accounts -->|OpenFeign / Resilience4j| Customers
-    Customers --> CustomerDB[("H2 · customer-db")]
-    Accounts --> AccountDB[("H2 · accounts-db")]
+Le broker utilise KRaft à l’adresse interne `kafka:9092`. `kafka-init` crée `credit.events.v1` avec trois partitions. Les événements `SUBMITTED` et `DECIDED` ont un `eventId` UUID ; la clé Kafka est la référence de la demande. L’outbox est enregistrée dans la même transaction que le crédit. Le service `notifications` consomme les décisions dans le groupe `ebank-notifications-v1`.
 
-    Bot -->|MCP| Accounts
-    Bot -->|API compatible OpenAI| LLM["Fournisseur IA · Groq"]
-    Telegram["Telegram"] --> Bot
-    Discord["Discord"] --> Bot
+Après vérification d’une notification, on peut rejouer les mêmes événements :
 
-    Gateway -. découverte .-> Eureka["Eureka · 8761"]
-    Customers -. enregistrement .-> Eureka
-    Accounts -. enregistrement .-> Eureka
-    Bot -. enregistrement .-> Eureka
+```sh
+docker compose stop notifications
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --group ebank-notifications-v1 --topic credit.events.v1 --reset-offsets --to-earliest --execute
+docker compose start notifications
 ```
 
-Le navigateur appelle des URL relatives commençant par `/api`. En développement, le proxy Angular transmet ces requêtes à `http://localhost:9999` après avoir retiré `/api`. La gateway utilise ensuite les noms des services enregistrés dans Eureka pour acheminer les appels.
+## Démonstration
 
-La connexion MCP actuellement configurée dans `ebank-bot` pointe vers `http://localhost:8057/mcp`. `customer-service` expose également un serveur MCP ; les informations du titulaire d'un compte sont récupérées par `ebank-service` au moyen de son client OpenFeign.
+1. Connectez-vous comme `client.demo`. Dans **Mes crédits**, choisissez un type (personnel, auto, immobilier ou professionnel), déposez votre demande et relevez sa référence.
+2. Dans **Telegram**, générez le code à usage unique et envoyez `/lier CODE`. Commencez `/credit`, choisissez le type puis saisissez le montant et la durée. Cliquez sur **Annuler** sans confirmer : aucune nouvelle demande ne doit apparaître. Recommencez et cliquez sur **Confirmer le dépôt** : le bot renvoie la seconde référence et le client la retrouve dans Angular.
+3. Ouvrez une session `conseiller.demo` dans un autre profil de navigateur et repérez les deux canaux. Exécutez `docker compose stop notifications`, puis décidez sur la demande Telegram avec un motif. Vérifiez le tableau de bord et le filtre par date de dépôt UTC.
+4. Avec `client.demo`, vérifiez le statut dans Angular et avec `/statut RÉFÉRENCE` (**extension**). Redémarrez `notifications`, vérifiez la notification dans Angular, puis rejouez le topic : la notification doit rester unique.
+5. Vérifiez qu’un autre client obtient **404** sur la référence Telegram et qu’un rôle client obtient **403** sur le tableau de bord et l’API de décision.
 
-| Composant           | Rôle                                                     | Port   |
-| ------------------- | -------------------------------------------------------- | ------ |
-| `discovery-service` | Registre Eureka                                          | `8761` |
-| `customer-service`  | Clients, persistance et outils MCP                       | `8056` |
-| `ebank-service`     | Comptes, persistance et outils MCP                       | `8057` |
-| `gateway`           | Routage vers les microservices et CORS                   | `9999` |
-| `ebank-bot`         | Agent Spring AI, client MCP et connecteurs de messagerie | `8058` |
-| `angular-front`     | Interface web                                            | `4200` |
+### Captures
 
-## Technologies
+Ces captures montrent les écrans Angular du scénario automatisé avec une API Telegram simulée.
 
-| Domaine                   | Technologies                                                               |
-| ------------------------- | -------------------------------------------------------------------------- |
-| Backend                   | Java 21, Spring Boot, Spring Web MVC / WebFlux                             |
-| Microservices             | Spring Cloud Gateway, Eureka, OpenFeign, Resilience4j                      |
-| Données                   | Spring Data JPA, Hibernate, H2                                             |
-| Intelligence artificielle | Spring AI, MCP, API compatible OpenAI, Groq                                |
-| Frontend                  | Angular 21, TypeScript, composants standalone, Signals, Signal Forms, RxJS |
-| Interface                 | Bootstrap 5, Bootstrap Icons, ngx-markdown                                 |
-| Tests                     | Vitest, outils de test HTTP Angular, JUnit, MockMvc, Mockito, Awaitility   |
-| Construction              | Maven, npm, Angular CLI local                                              |
+- [Tableau de bord conseiller](docs/screenshots/02-conseiller-dashboard.png)
+- [Deux canaux dans l’espace client](docs/screenshots/03-client-credits.png)
+- [Notification après rejeu Kafka](docs/screenshots/04-client-notification.png)
 
-Les modules conservent leurs versions propres : `customer-service` utilise Spring Boot `3.5.3`, Spring Cloud `2025.0.3` et Spring AI `1.1.8`. Les autres services utilisent Spring Boot `4.1.x`, Spring Cloud `2025.1.x` et Spring AI `2.0.1` pour les modules IA concernés. Les versions détaillées sont déclarées dans leurs `pom.xml` respectifs.
+### Vérifications automatisées
 
-## Structure du dépôt
+Prérequis supplémentaires : JDK 21, Maven 3.9+ et Node.js 22.12+.
 
-```text
-ebank-ms-app/
-├── angular-front/       # Client Angular et tests frontend
-├── customer-service/    # API et serveur MCP des clients
-├── discovery-service/   # Registre Eureka
-├── ebank-bot/           # Agent IA, client MCP, Telegram et Discord
-├── ebank-service/       # API et serveur MCP des comptes
-├── gateway/             # Gateway et configuration CORS
-├── FRONTEND.md          # Découpage de la partie Angular
-└── README.md            # Présentation et démarrage du projet
+```sh
+mvn -pl ebank-bot test
+npm ci --prefix angular-front
+npm test --prefix angular-front
+
+docker compose -f compose.yaml -f tests/compose.test.yaml up -d --build
+mvn -pl ebank-bot -am -DskipTests package
+npm ci --prefix tests
+npm exec --prefix tests -- playwright install chromium
+npm test --prefix tests
 ```
 
-Chaque microservice possède son propre `pom.xml`. Les commandes ci-dessous ciblent explicitement le module à démarrer avec l'option Maven `-f`.
-
-## Prérequis
-
-- **JDK 21 ou supérieur**.
-- **Maven 3.9 ou supérieur**, disponible dans le terminal.
-- **Node.js 22.12+ ou 24** et npm.
-- Git et un navigateur récent.
-- Pour démarrer `ebank-bot` : une clé du fournisseur IA et les jetons des connecteurs Telegram et Discord.
-
-Angular CLI est une dépendance locale du frontend : les commandes `npm` utilisent la version du projet.
-
-## Installation et démarrage
-
-Les exemples suivants utilisent **PowerShell** et sont à exécuter depuis la racine du dépôt, sauf indication contraire.
-
-### 1. Récupérer le projet
-
-```powershell
-git clone https://github.com/Souhaib0101/ebank-ms-app.git
-cd ebank-ms-app
-npm --prefix angular-front ci
-```
-
-### 2. Démarrer les services métier
-
-Exécuter chaque commande dans un terminal distinct, dans cet ordre :
-
-```powershell
-# Terminal 1 — Registre Eureka
-mvn -f discovery-service/pom.xml spring-boot:run
-
-# Terminal 2 — Clients
-mvn -f customer-service/pom.xml spring-boot:run
-
-# Terminal 3 — Comptes
-mvn -f ebank-service/pom.xml spring-boot:run
-
-# Terminal 4 — Gateway
-mvn -f gateway/pom.xml spring-boot:run
-```
-
-Attendre que `customer-service` soit disponible avant de lancer `ebank-service` : l'initialisation des comptes utilise les clients existants. Les bases H2 sont en mémoire ; les données sont recréées au redémarrage des services.
-
-Vérifier l'enregistrement des services sur **[http://localhost:8761](http://localhost:8761)**.
-
-### 3. Configurer et démarrer l'assistant
-
-Dans un nouveau terminal PowerShell :
-
-```powershell
-$env:OPENAI_API_KEY = "<votre-cle-groq>"
-$env:TELEGRAM_TOKEN = "<votre-jeton-telegram>"
-$env:DISCORD_TOKEN = "<votre-jeton-discord>"
-
-mvn -f ebank-bot/pom.xml spring-boot:run
-```
-
-| Variable         | Utilisation                                            |
-| ---------------- | ------------------------------------------------------ |
-| `OPENAI_API_KEY` | Clé utilisée par le client Spring AI compatible OpenAI |
-| `TELEGRAM_TOKEN` | Authentification du connecteur Telegram                |
-| `DISCORD_TOKEN`  | Authentification du connecteur Discord                 |
-
-La configuration actuelle de `ebank-bot` cible `https://api.groq.com/openai/v1` avec le modèle `qwen/qwen3.8-27b`. Le nom `OPENAI_API_KEY` correspond à la propriété du client compatible OpenAI, même lorsque le fournisseur utilisé est Groq.
-
-Le service initialise aussi les connecteurs Telegram et Discord au démarrage. Les variables sont définies dans le terminal qui lance le chatbot ; aucune clé IA n'est utilisée par le navigateur. Les pages de gestion des clients et des comptes fonctionnent avec les services métier, indépendamment du chatbot.
-
-### 4. Démarrer le frontend
-
-```powershell
-npm --prefix angular-front start
-```
-
-Ouvrir **[http://localhost:4200](http://localhost:4200)**.
-
-## Utilisation de l'application
-
-| Route Angular    | Fonctionnalité                                    |
-| ---------------- | ------------------------------------------------- |
-| `/accounts`      | Consultation et actualisation des comptes         |
-| `/accounts/new`  | Création d'un compte bancaire                     |
-| `/customers`     | Consultation et actualisation des clients         |
-| `/customers/new` | Création d'un client                              |
-| `/bot`           | Assistant bancaire en mode classique ou streaming |
-
-Pour créer un compte, choisir un client existant, un solde initial d'au moins **1 000** et l'un des types pris en charge : `CURRENT-ACCOUNT` ou `SAVING-ACCOUNT`. L'identifiant du compte et sa date de création sont générés par le backend.
-
-Exemples de questions à poser à l'assistant :
-
-- « Liste les comptes bancaires. »
-- « Affiche les comptes du client 1 sous forme de tableau. »
-- « Quel est le solde de ce compte bancaire ? »
-- « Ajoute un compte CURRENT-ACCOUNT avec un solde de 3400 pour le client 1. »
-
-L'agent peut consulter ou créer des comptes au moyen des outils MCP exposés par `ebank-service`. Les réponses dépendent des services disponibles, des données et du fournisseur IA configuré.
-
-### Réponses en streaming
-
-Le mode **Classique** affiche la réponse complète. Le mode **Streaming** affiche le contenu au fur et à mesure de sa génération, tout en permettant d'arrêter la requête.
-
-Le frontend observe les événements HTTP de téléchargement et remplace le texte par la valeur cumulative de `partialText`. Le serveur expose un `Flux<String>` en `text/plain;charset=UTF-8`, avec les en-têtes `X-Content-Type-Options: nosniff` et `Cache-Control: no-store`. Le rendu Markdown est actualisé pendant la réception.
-
-## API REST
-
-Base des appels via la gateway : **`http://localhost:9999`**.
-
-| Méthode | Chemin                             | Description                                             |
-| ------- | ---------------------------------- | ------------------------------------------------------- |
-| `GET`   | `/CUSTOMER-SERVICE/customers`      | Liste des clients                                       |
-| `GET`   | `/CUSTOMER-SERVICE/customers/{id}` | Client par identifiant                                  |
-| `POST`  | `/CUSTOMER-SERVICE/customers`      | Création d'un client                                    |
-| `GET`   | `/EBANK-SERVICE/accounts`          | Liste des comptes                                       |
-| `GET`   | `/EBANK-SERVICE/accounts/{id}`     | Compte par identifiant, avec les informations du client |
-| `POST`  | `/EBANK-SERVICE/accounts`          | Création d'un compte                                    |
-| `GET`   | `/EBANK-BOT/chat?query=...`        | Réponse complète de l'assistant                         |
-| `GET`   | `/EBANK-BOT/chatStream?query=...`  | Réponse progressive de l'assistant                      |
-
-Dans le navigateur, ces chemins sont préfixés par `/api`, par exemple `/api/EBANK-SERVICE/accounts`. Le fichier [`angular-front/proxy.conf.json`](angular-front/proxy.conf.json) effectue la réécriture vers la gateway en développement.
-
-### Exemple : créer un client
-
-```json
-{
-  "name": "Client Exemple",
-  "email": "client@example.com"
-}
-```
-
-Corps JSON à envoyer à `POST /CUSTOMER-SERVICE/customers`.
-
-### Exemple : créer un compte
-
-```json
-{
-  "balance": 3400,
-  "type": "CURRENT-ACCOUNT",
-  "customerId": 1
-}
-```
-
-Corps JSON à envoyer à `POST /EBANK-SERVICE/accounts`, en remplaçant `customerId` par l'identifiant d'un client existant.
-
-### Vérifier une réponse progressive
-
-```powershell
-curl.exe -N -G "http://localhost:9999/EBANK-BOT/chatStream" --data-urlencode "query=Liste les comptes bancaires sous forme de tableau."
-```
-
-## Vérifications
-
-Depuis la racine du dépôt :
-
-```powershell
-# Build de production Angular
-npm --prefix angular-front run build
-
-# Tests Angular
-npm --prefix angular-front test
-
-# Vérification du formatage du frontend
-npm --prefix angular-front run format:check
-
-# Tests ciblés du contrôleur du chatbot
-mvn -f ebank-bot/pom.xml -Dtest=EBankChatBotControllerTest test
-```
-
-La suite comprend **10 tests Angular** et **4 tests Spring ciblés** :
-
-- Chargement global avec requêtes simultanées, erreurs et annulation.
-- Validation du formulaire de compte, corps JSON envoyé et nouvelle tentative après un échec.
-- Réponses classiques, fragments cumulatifs et annulation du chatbot.
-- Texte brut et encodage UTF-8 côté Spring.
-- Réception d'un premier fragment avant la fin du flux et vérification de ses en-têtes.
-
-Les tests du contrôleur remplacent l'agent IA par un mock : ils ne sollicitent pas le fournisseur IA ni les connecteurs de messagerie.
-
-Le build frontend est généré dans `angular-front/dist/angular-front/browser`. Pour le déploiement d'une SPA, configurer le serveur web pour servir `index.html` sur les routes Angular et transmettre `/api/*` à la gateway en retirant `/api`.
-
-## Dépannage
-
-| Situation                                        | Vérification                                                                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Les listes ne se chargent pas                    | Vérifier la gateway sur `9999` et l'enregistrement des services dans Eureka                                                           |
-| Un appel via la gateway renvoie une erreur `503` | Attendre que le service cible soit démarré et visible dans Eureka                                                                     |
-| Une erreur CORS apparaît en développement        | Lancer le frontend avec `npm --prefix angular-front start` pour utiliser le proxy ; la gateway autorise aussi `http://localhost:4200` |
-| Le chatbot ne démarre pas                        | Vérifier les variables `OPENAI_API_KEY`, `TELEGRAM_TOKEN`, `DISCORD_TOKEN` et la disponibilité des services MCP                       |
-| Une réponse progressive n'arrive qu'à la fin     | Vérifier que le proxy de déploiement ne bufferise pas le flux et conserve les en-têtes de la réponse                                  |
-| Les données ont disparu après un redémarrage     | Les bases H2 sont configurées en mémoire                                                                                              |
-
-## Documentation complémentaire
-
-- [Guide détaillé du client Angular](angular-front/README.md)
-- [Découpage du développement frontend](FRONTEND.md)
-- [Configuration du proxy Angular](angular-front/proxy.conf.json)
-- [Configuration de la gateway](gateway/src/main/resources/application.yml)
-
-## Auteur
-
-Projet réalisé par **[Souhaib0101](https://github.com/Souhaib0101)**.
+Le scénario Playwright utilise Keycloak, PostgreSQL, Kafka et le **vrai bot Java et serveur MCP**, avec une API Telegram locale simulée. Il contrôle aussi le routage des services historiques, Swagger, l’API MCP interne, les accès par rôle et la déduplication des dépôts et événements. Il est réservé aux données fictives : il dépose des demandes et rejoue le topic. Pour un navigateur déjà installé, définissez `PLAYWRIGHT_CHANNEL` (`msedge` ou `chrome`).
