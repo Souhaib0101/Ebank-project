@@ -2,7 +2,23 @@
 
 Cette branche prolonge [ebank-ms-app](https://github.com/Souhaib0101/ebank-ms-app) : elle réutilise l’interface Angular/Bootstrap, les services clients et comptes, la Gateway, Eureka et le bot **Java/Spring Boot**. Elle ajoute le parcours de crédit sécurisé du sujet, de la confirmation du client à la notification de la décision.
 
-[Schéma d’architecture](docs/architecture.md) · [Contrat crédit — Swagger UI](http://localhost:4200/swagger-ui.html)
+[Architecture](#architecture) · [Démarrage](#démarrage) · [Captures](#captures) · [Swagger UI](http://localhost:4200/swagger-ui.html)
+
+## Fonctionnalités
+
+| Profil | Parcours |
+| --- | --- |
+| Client web | Déposer un crédit personnel, auto, immobilier ou professionnel ; consulter ses demandes et ses notifications ; associer son compte Telegram. |
+| Client Telegram | En conversation privée, confirmer un dépôt, consulter son statut ou dissocier son compte via le bot Java et MCP. |
+| Conseiller | Filtrer le tableau de bord par période, accepter ou refuser une demande avec un motif, et accéder aux écrans clients et comptes. |
+
+## Architecture
+
+[![Schéma E-Bank : Angular et Telegram accèdent au service crédit via la Gateway et MCP ; Keycloak gère les identités et Kafka alimente les notifications.](docs/screenshots/01-architecture.png)](docs/screenshots/01-architecture.png)
+
+Le service crédit conserve les demandes et les événements dans PostgreSQL. Une fois la transaction validée, les événements sont publiés sur Kafka. Le service de notifications les traite séparément et déduplique les décisions rejouées.
+
+[Voir le diagramme Mermaid et les détails techniques](docs/architecture.md).
 
 ## Démarrage
 
@@ -52,15 +68,23 @@ docker compose start notifications
 4. Avec `client.demo`, vérifiez le statut dans Angular et avec `/statut RÉFÉRENCE` (**extension**). Redémarrez `notifications`, vérifiez la notification dans Angular, puis rejouez le topic : la notification doit rester unique.
 5. Vérifiez qu’un autre client obtient **404** sur la référence Telegram et qu’un rôle client obtient **403** sur le tableau de bord et l’API de décision.
 
-### Captures
+## Captures
 
 Ces captures montrent les écrans Angular du scénario automatisé avec une API Telegram simulée.
 
-- [Tableau de bord conseiller](docs/screenshots/02-conseiller-dashboard.png)
-- [Deux canaux dans l’espace client](docs/screenshots/03-client-credits.png)
-- [Notification après rejeu Kafka](docs/screenshots/04-client-notification.png)
+### Tableau de bord conseiller
 
-### Vérifications automatisées
+![Tableau de bord conseiller : indicateurs par période et traitement des demandes de crédit.](docs/screenshots/02-conseiller-dashboard.png)
+
+### Espace client
+
+![Historique client : types de crédit et demandes déposées depuis Angular et Telegram.](docs/screenshots/03-client-credits.png)
+
+### Notification après rejeu Kafka
+
+![Espace notifications : décision de crédit affichée une seule fois après le rejeu Kafka.](docs/screenshots/04-client-notification.png)
+
+## Vérifications automatisées
 
 Prérequis supplémentaires : JDK 21, Maven 3.9+ et Node.js 22.12+.
 
