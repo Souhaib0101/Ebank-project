@@ -70,17 +70,41 @@ docker compose start notifications
 
 ## Captures
 
-Ces captures montrent les écrans Angular du scénario automatisé avec une API Telegram simulée.
+Les captures Docker et les écrans de connexion, de dépôt et de gestion des comptes proviennent d’une pile Docker Compose avec des données de démonstration. Les services ont été compilés localement avant d’être intégrés aux images.
 
-### Tableau de bord conseiller
+### Docker et Kafka
+
+![Sortie de docker compose ps : services E-Bank, Kafka, Keycloak et bases PostgreSQL.](docs/screenshots/05-docker-services.png)
+
+`kafka-init` se termine après avoir créé le topic. Le broker Kafka reste actif.
+
+![Description du topic Kafka credit.events.v1 depuis son conteneur Docker.](docs/screenshots/06-docker-kafka.png)
+
+### Connexion et demande de crédit
+
+![Écran de connexion Keycloak d’E-Bank.](docs/screenshots/07-connexion-keycloak.png)
+
+![Formulaire Angular : demande de crédit auto, montant et durée.](docs/screenshots/08-depot-credit-angular.png)
+
+![Confirmation du dépôt Angular avec la référence de la demande et son statut.](docs/screenshots/09-credit-enregistre.png)
+
+### Gestion des comptes bancaires
+
+![Espace conseiller : liste des comptes bancaires fictifs et de leurs soldes.](docs/screenshots/10-comptes-bancaires.png)
+
+### Traitement et suivi des demandes
+
+Les trois captures suivantes proviennent du scénario automatisé Angular avec une API Telegram simulée.
+
+#### Tableau de bord conseiller
 
 ![Tableau de bord conseiller : indicateurs par période et traitement des demandes de crédit.](docs/screenshots/02-conseiller-dashboard.png)
 
-### Espace client
+#### Espace client
 
 ![Historique client : types de crédit et demandes déposées depuis Angular et Telegram.](docs/screenshots/03-client-credits.png)
 
-### Notification après rejeu Kafka
+#### Notification après rejeu Kafka
 
 ![Espace notifications : décision de crédit affichée une seule fois après le rejeu Kafka.](docs/screenshots/04-client-notification.png)
 
