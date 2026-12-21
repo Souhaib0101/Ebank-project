@@ -1,108 +1,137 @@
 package net.montaki.ebankbot.telegram;
 
-import net.montaki.ebankbot.agents.EbankAIAgent;
 import jakarta.annotation.PostConstruct;
-import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.prompt.Prompt;
+import jakarta.annotation.PreDestroy;
+import java.util.List;
+import java.util.Objects;
+import net.montaki.ebankbot.credit.CreditConversation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.UrlResource;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
-import org.springframework.util.MimeTypeUtils;
+import org.telegram.telegrambots.bots.DefaultBotOptions;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.TelegramBotsApi;
-import org.telegram.telegrambots.meta.api.methods.ActionType;
-import org.telegram.telegrambots.meta.api.methods.GetFile;
-import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.File;
-import org.telegram.telegrambots.meta.api.objects.PhotoSize;
+import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.User;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.generics.BotSession;
 import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
-import org.springframework.ai.content.Media;
-import java.net.URL;
-import java.util.ArrayList;
-import java.util.List;
-
 
 @Component
+@ConditionalOnProperty(name = "telegram.enabled", havingValue = "true")
 public class TelegramBot extends TelegramLongPollingBot {
+    private static final Logger LOG = LoggerFactory.getLogger(TelegramBot.class);
+    private static final String CONFIRM = "credit:";
+    private static final String CANCEL = "cancel:";
 
-    @Value("${telegram.token}")
-    private String telegramBotToken;
-    private EbankAIAgent aiAgent;
+    private final CreditConversation conversation;
+    private final String username;
+    private BotSession session;
 
-    public TelegramBot(EbankAIAgent aiAgent) {
-        this.aiAgent = aiAgent;
+    TelegramBot(CreditConversation conversation, @Value("${telegram.token}") String token,
+                @Value("${telegram.api-root}") String apiRoot, @Value("${telegram.username}") String username) {
+        super(options(apiRoot), requiredToken(token));
+        this.conversation = conversation;
+        this.username = username;
     }
 
     @PostConstruct
-    public void registerTelegramBot() {
-        try {
-            TelegramBotsApi api = new TelegramBotsApi(DefaultBotSession.class);
-            api.registerBot(this);
-        } catch (TelegramApiException e) {
-            throw new RuntimeException(e);
-        }
+    void register() throws TelegramApiException {
+        session = new TelegramBotsApi(DefaultBotSession.class).registerBot(this);
+        LOG.info("E-Bank Telegram polling started");
+    }
+
+    @PreDestroy
+    void stop() {
+        if (session != null && session.isRunning()) session.stop();
     }
 
     @Override
-    public void onUpdateReceived(Update telegraRequest) {
+    public void onUpdateReceived(Update update) {
         try {
-            if(!telegraRequest.hasMessage()) return;
-            String messageText = telegraRequest.getMessage().getText();
-            Long chatId = telegraRequest.getMessage().getChatId();
-            List<PhotoSize> photos = telegraRequest.getMessage().getPhoto();
-            List<Media> mediaList = new ArrayList<>();
-            String caption =null;
-            if (photos != null){
-                caption = telegraRequest.getMessage().getCaption();
-                if (caption == null) caption="What do see in this image";
-                for (PhotoSize ps : photos) {
-                    String fileId = ps.getFileId();
-                    GetFile getFile = new GetFile();
-                    getFile.setFileId(fileId);
-                    File file = execute(getFile);
-                    String filePath = file.getFilePath();
-                    String textUrl = "https://api.telegram.org/file/bot"
-                            + getBotToken() + "/" + filePath;
-                    URL fileUrl = new URL(textUrl);
-                    mediaList.add(Media.builder()
-                            .id(fileId)
-                            .mimeType(MimeTypeUtils.IMAGE_PNG)
-                            .data(new UrlResource(fileUrl))
-                            .build());
+            if (update.hasMessage() && update.getMessage().hasText()) {
+                Message message = update.getMessage();
+                if (privateUser(message, message.getFrom())) {
+                    send(message.getChatId(), conversation.receive(message.getFrom().getId(), message.getText()));
+                }
+            } else if (update.hasCallbackQuery()) {
+                var callback = update.getCallbackQuery();
+                if (callback.getMessage() instanceof Message message && privateUser(message, callback.getFrom())
+                        && callback.getData() != null) {
+                    String data = callback.getData();
+                    long userId = callback.getFrom().getId();
+                    AnswerCallbackQuery answer = new AnswerCallbackQuery();
+                    answer.setCallbackQueryId(callback.getId());
+                    execute(answer);
+                    CreditConversation.Reply reply = switch (data) {
+                        case "menu:credit" -> conversation.receive(userId, "/credit");
+                        case "menu:status" -> conversation.receive(userId, "/statut");
+                        case "menu:link" -> conversation.receive(userId, "/lier");
+                        default -> draftAction(userId, data);
+                    };
+                    if (reply != null) send(message.getChatId(), reply);
                 }
             }
-            String query = messageText != null?messageText:caption;
-            UserMessage userMessage = UserMessage.builder()
-                    .text(query)
-                    .media((org.springframework.ai.content.Media) mediaList)
-                    .build();
-            sendTypingQuestion(chatId);
-            String answer = aiAgent.chat(new Prompt(userMessage));
-            sendTextMessage(chatId, answer);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        } catch (TelegramApiException | RuntimeException exception) {
+            LOG.warn("Telegram update could not be processed ({})", exception.getClass().getSimpleName());
         }
     }
 
-    @Override
-    public String getBotUsername() { return "ENSETAIBot"; }
-
-    @Override
-    public String getBotToken() { return telegramBotToken; }
-
-    private void sendTextMessage(long chatId, String text) throws TelegramApiException{
-        SendMessage sendMessage = new SendMessage(String.valueOf(chatId), text);
-        execute(sendMessage);
+    private CreditConversation.Reply draftAction(long userId, String data) {
+        if (data.startsWith(CONFIRM)) return conversation.confirm(userId, data.substring(CONFIRM.length()));
+        if (data.startsWith(CANCEL)) return conversation.cancelDraft(userId, data.substring(CANCEL.length()));
+        return null;
     }
 
-    private void sendTypingQuestion(long chatId) throws TelegramApiException {
-        SendChatAction sendChatAction = new SendChatAction();
-        sendChatAction.setChatId(String.valueOf(chatId));
-        sendChatAction.setAction(ActionType.TYPING);
-        execute(sendChatAction);
+    private boolean privateUser(Message message, User user) {
+        return message.isUserMessage() && user != null && !Boolean.TRUE.equals(user.getIsBot())
+                && Objects.equals(message.getChatId(), user.getId());
     }
 
+    private void send(long chatId, CreditConversation.Reply reply) throws TelegramApiException {
+        SendMessage response = new SendMessage(Long.toString(chatId), reply.text());
+        if (reply.submissionId() != null) {
+            InlineKeyboardMarkup keyboard = new InlineKeyboardMarkup();
+            keyboard.setKeyboard(List.of(List.of(button("Confirmer le dépôt", CONFIRM + reply.submissionId()),
+                    button("Annuler", CANCEL + reply.submissionId()))));
+            response.setReplyMarkup(keyboard);
+        } else if (reply.menu()) {
+            InlineKeyboardMarkup keyboard = new InlineKeyboardMarkup();
+            keyboard.setKeyboard(List.of(
+                    List.of(button("Demander un crédit", "menu:credit"), button("Mes crédits", "menu:status")),
+                    List.of(button("Associer mon compte", "menu:link"))));
+            response.setReplyMarkup(keyboard);
+        }
+        execute(response);
+    }
+
+    private InlineKeyboardButton button(String label, String data) {
+        InlineKeyboardButton button = new InlineKeyboardButton(label);
+        button.setCallbackData(data);
+        return button;
+    }
+
+    @Override
+    public String getBotUsername() {
+        return username;
+    }
+
+    private static DefaultBotOptions options(String root) {
+        DefaultBotOptions options = new DefaultBotOptions();
+        options.setBaseUrl(root.replaceFirst("/+$", "") + "/bot");
+        options.setAllowedUpdates(List.of("message", "callback_query"));
+        return options;
+    }
+
+    private static String requiredToken(String token) {
+        if (token.isBlank()) throw new IllegalArgumentException("Configurez TELEGRAM_BOT_TOKEN.");
+        return token;
+    }
 }
