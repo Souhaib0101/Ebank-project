@@ -1,0 +1,210 @@
+name: ebank-app2
+
+x-discovery: &discovery
+  EUREKA_URL: http://discovery:8761/eureka/
+x-oidc: &oidc
+  OIDC_ISSUER: ${EBANK_PUBLIC_URL:-http://localhost:4200}/auth/realms/ebank
+  OIDC_JWKS: http://keycloak:8080/auth/realms/ebank/protocol/openid-connect/certs
+  DISCOVERY_ENABLED: 'true'
+  EUREKA_URL: http://discovery:8761/eureka/
+
+x-db-health: &db-health
+  test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+  interval: 5s
+  timeout: 3s
+  retries: 20
+
+services:
+  credit-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: credit
+      POSTGRES_USER: credit
+      POSTGRES_PASSWORD: ${CREDIT_DB_PASSWORD:-credit-db-demo}
+    healthcheck: *db-health
+    volumes:
+      - credit-data:/var/lib/postgresql/data
+
+  notifications-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notifications
+      POSTGRES_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications-db-demo}
+    healthcheck: *db-health
+    volumes:
+      - notifications-data:/var/lib/postgresql/data
+
+  keycloak-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak-db-demo}
+    healthcheck: *db-health
+    volumes:
+      - keycloak-data:/var/lib/postgresql/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: ["start-dev", "--import-realm"]
+    environment:
+      EBANK_PUBLIC_URL: ${EBANK_PUBLIC_URL:-http://localhost:4200}
+      TELEGRAM_CLIENT_SECRET: ${TELEGRAM_CLIENT_SECRET:-demo-only-change-before-use-8ef90293}
+      KC_HOSTNAME: ${EBANK_PUBLIC_URL:-http://localhost:4200}/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin-ebank-demo}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak-db-demo}
+    volumes:
+      - ./infra/keycloak/ebank-realm.json:/opt/keycloak/data/import/ebank-realm.json:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+
+  kafka:
+    image: apache/kafka:4.0.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 20
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+  kafka-init:
+    image: apache/kafka:4.0.0
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists",
+              "--topic", "credit.events.v1", "--partitions", "3", "--replication-factor", "1"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  discovery:
+    build:
+      context: .
+      dockerfile: infra/java.Dockerfile
+      args: { MODULE: discovery-service }
+    environment:
+      EUREKA_INSTANCE_HOSTNAME: discovery
+
+  customer-service:
+    build:
+      context: .
+      dockerfile: infra/java.Dockerfile
+      args: { MODULE: customer-service }
+    environment:
+      <<: *discovery
+      EUREKA_INSTANCE_HOSTNAME: customer-service
+    depends_on: [discovery]
+
+  ebank-service:
+    build:
+      context: .
+      dockerfile: infra/java.Dockerfile
+      args: { MODULE: ebank-service }
+    environment:
+      <<: *discovery
+      EUREKA_INSTANCE_HOSTNAME: ebank-service
+    depends_on: [discovery, customer-service]
+
+  credit:
+    build:
+      context: .
+      dockerfile: infra/java.Dockerfile
+      args: { MODULE: credit }
+    environment:
+      <<: *oidc
+      DB_URL: jdbc:postgresql://credit-db:5432/credit
+      DB_USER: credit
+      DB_PASSWORD: ${CREDIT_DB_PASSWORD:-credit-db-demo}
+    depends_on:
+      discovery:
+        condition: service_started
+      credit-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  notifications:
+    build:
+      context: .
+      dockerfile: infra/java.Dockerfile
+      args: { MODULE: notifications }
+    environment:
+      <<: *oidc
+      DB_URL: jdbc:postgresql://notifications-db:5432/notifications
+      DB_USER: notifications
+      DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications-db-demo}
+    depends_on:
+      discovery:
+        condition: service_started
+      notifications-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  gateway:
+    build:
+      context: .
+      dockerfile: infra/gateway.Dockerfile
+    environment:
+      <<: *oidc
+      EBANK_PUBLIC_URL: ${EBANK_PUBLIC_URL:-http://localhost:4200}
+      KEYCLOAK_ROUTE_URI: http://keycloak:8080
+    ports:
+      - "127.0.0.1:${EBANK_PORT:-4200}:9999"
+    depends_on: [discovery, keycloak, credit, notifications, customer-service, ebank-service, ebank-bot]
+
+  ebank-bot:
+    build:
+      context: .
+      dockerfile: infra/java.Dockerfile
+      args: { MODULE: ebank-bot }
+    environment:
+      <<: *discovery
+      EUREKA_INSTANCE_HOSTNAME: ebank-bot
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-ebank_bot}
+      EBANK_TELEGRAM_ENABLED: ${EBANK_TELEGRAM_ENABLED:-false}
+      TELEGRAM_CLIENT_SECRET: ${TELEGRAM_CLIENT_SECRET:-demo-only-change-before-use-8ef90293}
+      OIDC_TOKEN_ISSUER: http://keycloak:8080/auth/realms/ebank
+      MCP_URL: http://credit:8080/mcp
+      ACCOUNTS_MCP_ORIGIN: http://ebank-service:8057
+      EBANK_ASSISTANT_ENABLED: ${EBANK_ASSISTANT_ENABLED:-false}
+      EBANK_CHAT_PROVIDER: ${EBANK_CHAT_PROVIDER:-none}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.groq.com/openai/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-qwen/qwen3.8-27b}
+      EBANK_DISCORD_ENABLED: ${EBANK_DISCORD_ENABLED:-false}
+      EBANK_DISABLED_AUTOCONFIG: ${EBANK_DISABLED_AUTOCONFIG-com.zgamelogic.discord.components.DiscordBot}
+      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
+      DISCORD_ALLOWED_USER_ID: ${DISCORD_ALLOWED_USER_ID:-}
+    depends_on: [discovery, keycloak, credit, ebank-service]
+    init: true
+    restart: on-failure
+
+volumes:
+  credit-data:
+  notifications-data:
+  keycloak-data:
+  kafka-data:
