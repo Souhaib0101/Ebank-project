@@ -70,15 +70,15 @@ docker compose start notifications
 
 ## Captures
 
-Les captures Docker et les écrans de connexion, de dépôt et de gestion des comptes proviennent d’une pile Docker Compose avec des données de démonstration. Les services ont été compilés localement avant d’être intégrés aux images.
+Les captures ci-dessous montrent la pile E-Bank en cours d’exécution dans Docker Desktop et les écrans ouverts dans le navigateur avec des données de démonstration.
 
 ### Docker et Kafka
 
-![Sortie de docker compose ps : services E-Bank, Kafka, Keycloak et bases PostgreSQL.](docs/screenshots/05-docker-services.png)
+![Vue Containers de Docker Desktop : services E-Bank, Kafka, Keycloak et bases PostgreSQL.](docs/screenshots/05-docker-services.png)
 
 `kafka-init` se termine après avoir créé le topic. Le broker Kafka reste actif.
 
-![Description du topic Kafka credit.events.v1 depuis son conteneur Docker.](docs/screenshots/06-docker-kafka.png)
+![Onglet Exec de Docker Desktop : description du topic credit.events.v1 et de ses trois partitions.](docs/screenshots/06-docker-kafka.png)
 
 ### Connexion et demande de crédit
 
@@ -94,19 +94,17 @@ Les captures Docker et les écrans de connexion, de dépôt et de gestion des co
 
 ### Traitement et suivi des demandes
 
-Les trois captures suivantes proviennent du scénario automatisé Angular avec une API Telegram simulée.
-
 #### Tableau de bord conseiller
 
 ![Tableau de bord conseiller : indicateurs par période et traitement des demandes de crédit.](docs/screenshots/02-conseiller-dashboard.png)
 
 #### Espace client
 
-![Historique client : types de crédit et demandes déposées depuis Angular et Telegram.](docs/screenshots/03-client-credits.png)
+![Historique client : demande de crédit auto acceptée et motif de la décision.](docs/screenshots/03-client-credits.png)
 
-#### Notification après rejeu Kafka
+#### Notification après décision
 
-![Espace notifications : décision de crédit affichée une seule fois après le rejeu Kafka.](docs/screenshots/04-client-notification.png)
+![Espace notifications : décision du conseiller reçue et affichée dans Angular.](docs/screenshots/04-client-notification.png)
 
 ## Vérifications automatisées
 
